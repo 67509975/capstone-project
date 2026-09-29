@@ -1,0 +1,14 @@
+# Environment Secrets & Credentials (CRITICAL for security)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# IDE & Code Editor Configurations
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
