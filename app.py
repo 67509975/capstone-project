@@ -208,6 +208,210 @@ def login_required(f):
 
 
 # =========================================================
+# ADMIN AUTHORIZATION
+# =========================================================
+
+def admin_required(f):
+
+    @wraps(f)
+    @login_required
+    def decorated_function(*args, **kwargs):
+
+        db = get_db()
+
+        # Retrieve the user's current role from the database
+        user = db.execute(
+            "SELECT role FROM users WHERE id = ?",
+            (session['user_id'],)
+        ).fetchone()
+
+        # Deny access if the user does not exist or is not an admin
+        if user is None or user['role'] != 'admin':
+            return "Access denied. Administrator privileges required.", 403
+
+        return f(*args, **kwargs)
+
+    return decorated_function
+
+
+
+# =========================================================
+# ADMIN DASHBOARD
+# =========================================================
+
+@app.route('/admin')
+@admin_required
+def admin_dashboard():
+
+    db = get_db()
+
+    # Get dashboard statistics
+    total_users = db.execute(
+        "SELECT COUNT(*) FROM users"
+    ).fetchone()[0]
+
+    total_admins = db.execute(
+        "SELECT COUNT(*) FROM users WHERE role = 'admin'"
+    ).fetchone()[0]
+
+    total_messages = db.execute(
+        "SELECT COUNT(*) FROM messages"
+    ).fetchone()[0]
+
+    # Retrieve all registered users
+    users = db.execute(
+        """
+        SELECT id, username, role
+        FROM users
+        ORDER BY id
+        """
+    ).fetchall()
+
+    return render_template_string("""
+        <h1>Administrator Dashboard</h1>
+
+        <p>Welcome, {{ username }}!</p>
+
+        <hr>
+
+        <h2>System Statistics</h2>
+
+        <p><strong>Total Users:</strong> {{ total_users }}</p>
+        <p><strong>Administrators:</strong> {{ total_admins }}</p>
+        <p><strong>Total Messages:</strong> {{ total_messages }}</p>
+
+        <hr>
+
+        <h2>User Management</h2>
+
+        {% for user in users %}
+
+            <h3>{{ user['username'] }}</h3>
+
+            <p>
+                <strong>User ID:</strong> {{ user['id'] }}
+            </p>
+
+            <p>
+                <strong>Current Role:</strong> {{ user['role'] }}
+            </p>
+
+            {% if user['id'] != current_user_id %}
+
+                <form method="POST"
+                      action="{{ url_for('update_user_role', user_id=user['id']) }}">
+
+                    <input type="hidden"
+                           name="csrf_token"
+                           value="{{ csrf_token() }}">
+
+                    <label>Change Role:</label>
+
+                    <select name="role">
+                        <option value="user"
+                            {% if user['role'] == 'user' %}selected{% endif %}>
+                            Normal User
+                        </option>
+
+                        <option value="admin"
+                            {% if user['role'] == 'admin' %}selected{% endif %}>
+                            Administrator
+                        </option>
+                    </select>
+
+                    <button type="submit">Update Role</button>
+
+                </form>
+
+            {% else %}
+
+                <p>You cannot change your own administrator role here.</p>
+
+            {% endif %}
+
+            <hr>
+
+        {% endfor %}
+
+        <p>
+            <a href="{{ url_for('dashboard') }}">
+                Back to Main Dashboard
+            </a>
+        </p>
+
+    """,
+    username=session['username'],
+    total_users=total_users,
+    total_admins=total_admins,
+    total_messages=total_messages,
+    users=users,
+    current_user_id=session['user_id']
+    )
+
+
+# =========================================================
+# ADMIN USER ROLE MANAGEMENT
+# =========================================================
+
+@app.route('/admin/users/<int:user_id>/role', methods=['POST'])
+@admin_required
+def update_user_role(user_id):
+
+    db = get_db()
+
+    # Prevent administrators from changing their own role
+    if user_id == session['user_id']:
+        flash("You cannot change your own administrator role.", "error")
+        return redirect(url_for('admin_dashboard'))
+
+    # Get the requested role
+    new_role = request.form.get('role')
+
+    # Only allow these two roles
+    if new_role not in ('user', 'admin'):
+        flash("Invalid role selected.", "error")
+        return redirect(url_for('admin_dashboard'))
+
+    # Check whether the target user exists
+    target_user = db.execute(
+        "SELECT id, username, role FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+
+    if target_user is None:
+        flash("User not found.", "error")
+        return redirect(url_for('admin_dashboard'))
+
+    # Prevent removal of the last administrator
+    if target_user['role'] == 'admin' and new_role == 'user':
+
+        admin_count = db.execute(
+            "SELECT COUNT(*) FROM users WHERE role = 'admin'"
+        ).fetchone()[0]
+
+        if admin_count <= 1:
+            flash(
+                "You cannot remove the last administrator.",
+                "error"
+            )
+            return redirect(url_for('admin_dashboard'))
+
+    # Update the user's role
+    db.execute(
+        "UPDATE users SET role = ? WHERE id = ?",
+        (new_role, user_id)
+    )
+
+    db.commit()
+
+    flash(
+        "User role updated successfully.",
+        "success"
+    )
+
+    return redirect(url_for('admin_dashboard'))
+
+# =========================================================
 # HOME PAGE
 # =========================================================
 
