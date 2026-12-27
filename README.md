@@ -1,4 +1,4 @@
-# SecureDev Pentest — Lesson 10: Capstone Project
+# SecureDev Pentest : Capstone Project
 
 *   **Lesson Objective:** To integrate development, security, and testing into a single end-to-end workflow.
 *   **Exercise Goal:** Build a new "Private Messaging" feature for the blog, secure it, and then perform a "Self-Audit."
